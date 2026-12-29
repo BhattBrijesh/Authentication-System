@@ -1,0 +1,292 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserStatus {
+  INACTIVE
+  ACTIVE
+}
+
+enum OtpPurpose {
+  REGISTRATION
+  NEW_DEVICE_LOGIN
+  FORGOT_MPIN
+  EMAIL_VERIFY
+  FORGOT_PASSWORD
+}
+
+enum DeviceType {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum SessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum Roles{
+  ADMIN
+  NORMAL
+  SUPER_ADMIN
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Char(36)
+  name        String?  @db.VarChar(20)
+  description String?  @db.VarChar(500)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users           User[]
+  rolePermissionsApplications  RolePermissionsApplication[]
+
+  @@map("roles")
+}
+
+enum TenantStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model Tenant {
+  id            Int  @id @default(autoincrement())
+  name          String @db.VarChar(200)
+  code          String
+  logoUrl       String?
+
+  status TenantStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  createdBy String   @default("system")
+  updatedAt DateTime @updatedAt
+  updatedBy String   @default("system")
+
+  user  User[]
+
+  @@map("tenants")
+}
+
+model User {
+  id String @id @default(uuid()) @db.Char(36)
+
+  roleId String @db.Char(36)
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  mobileNumber     String  @unique @db.VarChar(15)
+  isMobileVerified Boolean @default(false)
+
+  fullname String? @db.VarChar(100)
+  countryCode String? @db.VarChar(10)
+
+  email           String? @db.VarChar(150)
+  password        String? @db.VarChar(150)
+  isEmailVerified Boolean @default(false)
+
+  status UserStatus @default(ACTIVE)
+
+  preferredLanguageId String? @db.Char(36)
+
+  mpinHash           String?   @db.VarChar(255)
+  mpinSetAt          DateTime?
+  mpinExpiresAt      DateTime?
+  mpinFailedAttempts Int       @default(0)
+  mpinLockedUntil    DateTime?
+
+  biometricEnabled Boolean @default(false)
+
+  profileImageUrl String? @db.VarChar(500)
+
+  lastLoginAt DateTime?
+  lastLoginIp String?   @db.VarChar(45)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  tenantId  Int?
+  tenant    Tenant?   @relation(fields: [tenantId], references: [id])
+
+  otps        Otp[]
+  sessions    UserSession[]
+  authTokens  AuthToken[]
+  mpinHistory MpinHistory[]
+
+  @@map("users")
+}
+
+model Permissions {
+  id     String @id @default(uuid()) @db.Char(36)
+  module String @db.VarChar(500)
+  action String @db.VarChar(50)
+
+  rolePermissionsApplications  RolePermissionsApplication[]
+
+  // Prevents two rows representing the same (module, action) permission.
+  @@unique([module, action])
+
+  @@map("permissions")
+}
+
+model Application{
+
+  id          String   @id @default(uuid()) @db.Char(36)
+  name        String?  @db.VarChar(100)
+
+  rolePermissionsApplications  RolePermissionsApplication[]
+  @@map("application")
+}
+
+model RolePermissionsApplication {
+  id String @id @default(uuid()) @db.Char(36)
+
+  roleId String @db.Char(36)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  permissionId String      @db.Char(36)
+  permissions  Permissions @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  applicationId String      @db.Char(36)
+  application  Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId,applicationId])
+
+  @@index([roleId])
+  @@index([permissionId])
+  @@index([applicationId])
+
+  @@map("role_permissions_application")
+}
+
+
+model MpinHistory {
+  id String @id @default(uuid()) @db.Char(36)
+
+  userId String @db.Char(36)
+  user   User   @relation(fields: [userId], references: [id])
+
+  mpinHash String @db.VarChar(255)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("mpin_history")
+}
+
+model Otp {
+  id          String     @id @default(uuid()) @db.Char(36)
+  identifier  String     @db.VarChar(150)
+  purpose     OtpPurpose
+  otpHash     String     @db.VarChar(255)
+  userId      String?    @db.Char(36)
+  user        User?      @relation(fields: [userId], references: [id])
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(3)
+  isUsed      Boolean    @default(false)
+  verifiedAt  DateTime?
+  resendCount Int        @default(0)
+  countryCode String?    @db.VarChar(10)
+  expiresAt   DateTime
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @default(now()) @updatedAt
+
+  @@index([identifier, purpose, isUsed, expiresAt])
+  @@map("otps")
+}
+
+model UserSession {
+  id String @id @default(uuid()) @db.Char(36)
+
+  userId String @db.Char(36)
+  user   User   @relation(fields: [userId], references: [id])
+
+  deviceId   String? @db.VarChar(255)
+  deviceType DeviceType
+  deviceName String? @db.VarChar(255)
+
+  appVersion String? @db.VarChar(50)
+  osVersion  String? @db.VarChar(50)
+
+  fcmToken String? @db.VarChar(500)
+
+  ipAddress String? @db.VarChar(45)
+
+  loginAt      DateTime @default(now())
+  lastActiveAt DateTime @default(now())
+
+  logoutAt DateTime?
+
+  status SessionStatus @default(ACTIVE)
+
+  authTokens AuthToken[]
+
+  @@index([userId])
+  @@index([deviceId])
+  @@map("user_sessions")
+}
+
+model AuthToken {
+  id String @id @default(uuid()) @db.Char(36)
+
+  userId String @db.Char(36)
+  user   User   @relation(fields: [userId], references: [id])
+
+  sessionId String @db.Char(36)
+  session   UserSession @relation(fields: [sessionId], references: [id])
+
+  refreshTokenHash String @db.VarChar(255)
+
+  accessTokenJti String @db.VarChar(255)
+
+  issuedAt DateTime @default(now())
+
+  expiresAt DateTime
+
+  revokedAt DateTime?
+
+  revoked Boolean? @default(false)
+
+  revokedReason String? @db.VarChar(255)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([accessTokenJti])
+  @@map("auth_tokens")
+}
+
+enum AuditResult {
+  SUCCESS
+  FAILURE
+}
+
+model AuditLog {
+  id              String      @id @default(uuid()) @db.Char(36) @map("audit_id")
+  dateTime        DateTime    @default(now()) @db.DateTime(6) @map("date_time")
+  userId          String?     @db.Char(36) @map("user_id")
+  userRole        String?     @db.VarChar(50) @map("user_role") // snapshot at time of action — roles can change later
+  institutionId   String?     @db.Char(36) @map("institution")
+
+  module          String      @db.VarChar(50)  @map("module")
+  action          String      @db.VarChar(150) @map("action")
+  previousValue   Json?       @map("previous_value")
+  newValue        Json?       @map("new_value")
+  ipAddress       String?     @db.VarChar(45)  @map("ip_address") // 45 = max IPv6 length
+  request         Json? 
+  response        Json? 
+  result          AuditResult @default(SUCCESS)
+
+  @@index([userId])
+  @@index([institutionId])
+  @@index([module])
+  @@index([dateTime])
+  @@index([result])
+  @@map("audit_logs")
+}
